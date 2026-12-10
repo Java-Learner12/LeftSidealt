@@ -1,56 +1,103 @@
+
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <unistd.h>
 #import <math.h>
 
+#pragma mark - Configuration
+
 static const CGFloat kLeftSideWidthRatio = 0.55;
+
+static NSString * const kLeftSideEnabledPath =
+    @"/var/mobile/Library/Preferences/com.leftside.enabled";
+
+#pragma mark - State
+
 static BOOL LSIsEnabled(void) {
-    return access("/var/mobile/Library/Preferences/com.leftside.enabled", F_OK) == 0;
+    return access(kLeftSideEnabledPath.fileSystemRepresentation, F_OK) == 0;
 }
 
-/*
- * Prototype scope:
- * - Applies only inside ordinary app processes.
- * - Does NOT modify SpringBoard, lock screen, Control Center or system alerts.
- * - Keeps the window at the left edge and limits its width to 55%.
- *
- * This is a test build, not a complete system-wide solution.
- */
 static BOOL LSIsExcludedProcess(void) {
-    NSString *name = NSProcessInfo.processInfo.processName.lowercaseString;
-    NSArray<NSString *> *excluded = @[
-        @"springboard", @"backboardd", @"mediaserverd",
-        @" FrontBoard", @"frontboard", @"runningboardd",
-        @"sharingd", @" dasd"
-    ];
-    for (NSString *item in excluded) {
-        if ([name isEqualToString:item.stringByTrimmingCharactersInSet(
-            NSCharacterSet.whitespaceAndNewlineCharacterSet)]) {
-            return YES;
-        }
-    }
-    return NO;
+    NSString *processName =
+        NSProcessInfo.processInfo.processName.lowercaseString;
+
+    static NSSet<NSString *> *excludedProcesses;
+    static dispatch_once_t onceToken;
+
+    dispatch_once(&onceToken, ^{
+        excludedProcesses = [NSSet setWithArray:@[
+            @"springboard",
+            @"backboardd",
+            @"mediaserverd",
+            @"frontboard",
+            @"runningboardd",
+            @"sharingd",
+            @"dasd"
+        ]];
+    });
+
+    return [excludedProcesses containsObject:processName];
 }
+
+#pragma mark - Frame Adjustment
 
 static CGRect LSAdjustedFrame(CGRect frame) {
-    if (!LSIsEnabled() || LSIsExcludedProcess()) return frame;
+
+    if (!LSIsEnabled()) {
+        return frame;
+    }
+
+    if (LSIsExcludedProcess()) {
+        return frame;
+    }
+
+    if (!isfinite(frame.origin.x) ||
+        !isfinite(frame.origin.y) ||
+        !isfinite(frame.size.width) ||
+        !isfinite(frame.size.height)) {
+        return frame;
+    }
+
+    if (CGRectIsNull(frame) || CGRectIsInfinite(frame)) {
+        return frame;
+    }
 
     UIScreen *screen = UIScreen.mainScreen;
-    CGFloat screenWidth = CGRectGetWidth(screen.bounds);
-    if (screenWidth <= 0 || !isfinite(screenWidth)) return frame;
 
-    CGFloat targetWidth = floor(screenWidth * kLeftSideWidthRatio);
-    if (CGRectGetWidth(frame) > targetWidth + 1.0) {
+    if (screen == nil) {
+        return frame;
+    }
+
+    CGFloat screenWidth = CGRectGetWidth(screen.bounds);
+
+    if (!isfinite(screenWidth) || screenWidth <= 0.0) {
+        return frame;
+    }
+
+    CGFloat targetWidth =
+        floor(screenWidth * kLeftSideWidthRatio);
+
+    if (targetWidth <= 0.0) {
+        return frame;
+    }
+
+    if (CGRectGetWidth(frame) > targetWidth) {
         frame.origin.x = 0.0;
         frame.size.width = targetWidth;
     }
+
     return frame;
 }
+
+#pragma mark - UIWindow Hook
 
 %hook UIWindow
 
 - (void)setFrame:(CGRect)frame {
-    %orig(LSAdjustedFrame(frame));
+
+    CGRect adjustedFrame = LSAdjustedFrame(frame);
+
+    %orig(adjustedFrame);
 }
 
 %end
