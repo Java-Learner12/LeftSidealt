@@ -1,0 +1,9 @@
+Package: com.leftside.tweak
+Name: LeftSide
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: Experimental narrow-window layout prototype for iPhone apps.
+Maintainer: LeftSide Project
+Author: LeftSide Project
+Section: Tweaks
+Depends: firmware (>= 15.0)
